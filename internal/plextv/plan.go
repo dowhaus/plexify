@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -94,6 +95,47 @@ func LoadPlan(path string) (*Plan, error) {
 		return nil, err
 	}
 	return &p, nil
+}
+
+// MergePlan preserves already-matched or reviewed shows and episodes from prev when updating p.
+// New episodes added to an already-matched show keep their "pending" status so the caller can
+// resolve them without losing prior show or episode decisions.
+func MergePlan(prev, p *Plan) error {
+	if prev == nil || p == nil {
+		return nil
+	}
+	if prev.Root != "" && p.Root != "" && prev.Root != p.Root {
+		return fmt.Errorf("existing plan root %q does not match %q (use --overwrite to replace)", prev.Root, p.Root)
+	}
+	byRel := make(map[string]*Show, len(prev.Shows))
+	for _, sh := range prev.Shows {
+		if sh.Status != "" {
+			byRel[sh.rel()] = sh
+		}
+	}
+	for i, sh := range p.Shows {
+		old, ok := byRel[sh.rel()]
+		if !ok {
+			continue
+		}
+		oldItems := make(map[string]*Item, len(old.Items))
+		for _, it := range old.Items {
+			oldItems[it.Src] = it
+		}
+		merged := make([]*Item, 0, len(sh.Items))
+		for _, it := range sh.Items {
+			if prevIt, exists := oldItems[it.Src]; exists && prevIt.Status != "" && prevIt.Status != "pending" {
+				prevIt.ID = it.ID
+				prevIt.Companions = it.Companions
+				merged = append(merged, prevIt)
+			} else {
+				merged = append(merged, it)
+			}
+		}
+		old.Items = merged
+		p.Shows[i] = old
+	}
+	return nil
 }
 
 func hasSeasonChild(dir string) bool {
@@ -201,8 +243,8 @@ func folderSeason(relInShow string) (int, bool) {
 		return 0, false
 	}
 	parts := strings.Split(dir, string(filepath.Separator))
-	for i := len(parts) - 1; i >= 0; i-- {
-		if n, ok := names.SeasonOfDir(parts[i]); ok {
+	for _, p := range slices.Backward(parts) {
+		if n, ok := names.SeasonOfDir(p); ok {
 			return n, true
 		}
 	}
@@ -227,8 +269,14 @@ func scanShow(root, parent, dir string, nextID *int) (*Show, error) {
 		if !fsutil.IsVideo(d.Name()) {
 			return nil
 		}
-		relRoot, _ := filepath.Rel(root, path)
-		relShow, _ := filepath.Rel(showAbs, path)
+		relRoot, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		relShow, relErr := filepath.Rel(showAbs, path)
+		if relErr != nil {
+			return relErr
+		}
 		stem := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 
 		fSeason, hasF := folderSeason(relShow)
@@ -325,24 +373,24 @@ func ShowPlan(p *Plan, verbose bool, status string, out io.Writer) (ShowSummary,
 		}
 
 		if sh.Chosen != nil {
-			_, _ = fmt.Fprintf(out, "[%-9s] %-35s -> %s (%d) tmdb-%d  [%d ok, %d review, %d unmatched]\n",
+			fsutil.Printf(out, "[%-9s] %-35s -> %s (%d) tmdb-%d  [%d ok, %d review, %d unmatched]\n",
 				sh.Status, sh.rel(), sh.Chosen.Name, sh.Chosen.Year, sh.Chosen.ID,
 				c["auto"]+c["approved"]+c["done"], c["review"], c["unmatched"])
 		} else {
-			_, _ = fmt.Fprintf(out, "[%-9s] %-35s (guessed %q %d, %d files)\n",
+			fsutil.Printf(out, "[%-9s] %-35s (guessed %q %d, %d files)\n",
 				sh.Status, sh.rel(), sh.GuessName, sh.GuessYear, len(sh.Items))
 		}
 		if verbose || status != "" {
 			for _, it := range matching {
 				if it.Dest != "" {
-					_, _ = fmt.Fprintf(out, "  [%-9s] %s -> %s\n", it.Status, it.Src, it.Dest)
+					fsutil.Printf(out, "  [%-9s] %s -> %s\n", it.Status, it.Src, it.Dest)
 				} else {
-					_, _ = fmt.Fprintf(out, "  [%-9s] %s (%s)\n", it.Status, it.Src, it.Note)
+					fsutil.Printf(out, "  [%-9s] %s (%s)\n", it.Status, it.Src, it.Note)
 				}
 			}
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\nshows=%d episodes=%d auto=%d approved=%d done=%d review=%d unmatched=%d skip=%d\n",
+	fsutil.Printf(out, "\nshows=%d episodes=%d auto=%d approved=%d done=%d review=%d unmatched=%d skip=%d\n",
 		sum.Shows, sum.Episodes, sum.Auto, sum.Approved, sum.Done, sum.Review, sum.Unmatched, sum.Skipped)
 	return sum, nil
 }
@@ -468,6 +516,33 @@ func (r *Resolver) ResolveShow(ctx context.Context, sh *Show) error {
 	}
 	for _, it := range sh.Items {
 		r.resolveItem(sh, it, seasons)
+	}
+	return nil
+}
+
+// ResolvePending resolves only "pending" episode items in an already-matched show.
+func (r *Resolver) ResolvePending(ctx context.Context, sh *Show) error {
+	if sh.Chosen == nil {
+		return nil
+	}
+	hasPending := false
+	for _, it := range sh.Items {
+		if it.Status == "" || it.Status == "pending" {
+			hasPending = true
+			break
+		}
+	}
+	if !hasPending {
+		return nil
+	}
+	seasons, err := r.tv.Seasons(ctx, sh.Chosen.ID)
+	if err != nil {
+		return err
+	}
+	for _, it := range sh.Items {
+		if it.Status == "" || it.Status == "pending" {
+			r.resolveItem(sh, it, seasons)
+		}
 	}
 	return nil
 }

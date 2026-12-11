@@ -163,3 +163,47 @@ func TestScanMatchReviewApplyUndo(t *testing.T) {
 		t.Fatalf("Undo: res=%+v err=%v", uRes, err)
 	}
 }
+
+func TestMergePlanAndResolvePending(t *testing.T) {
+	rock := tmdb.ShowCand{ID: 4608, Name: "30 Rock", Year: 2006}
+	prev := &plextv.Plan{
+		Root: "/media/TV",
+		Shows: []*plextv.Show{
+			{
+				Dir: "30 Rock", Status: "approved", Chosen: &rock,
+				Items: []*plextv.Item{{ID: 1, Src: "30 Rock/Season 3/14.avi", Status: "skip"}},
+			},
+		},
+	}
+	curr := &plextv.Plan{
+		Root: "/media/TV",
+		Shows: []*plextv.Show{
+			{
+				Dir: "30 Rock",
+				Items: []*plextv.Item{
+					{ID: 1, Src: "30 Rock/Season 3/14.avi", Status: "pending"},
+					{ID: 2, Src: "30 Rock/Season 3/15 - The Bubble.avi", Status: "pending", HasSeason: true, GuessSeason: 3, GuessEp: 15, GuessTitle: "The Bubble"},
+				},
+			},
+		},
+	}
+	if err := plextv.MergePlan(prev, curr); err != nil {
+		t.Fatal(err)
+	}
+	r, err := plextv.NewResolver(newFakeTV())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ResolvePending(context.Background(), curr.Shows[0]); err != nil {
+		t.Fatal(err)
+	}
+	if curr.Shows[0].Items[0].Status != "skip" {
+		t.Errorf("expected ep14 to remain skip, got %s", curr.Shows[0].Items[0].Status)
+	}
+	if curr.Shows[0].Items[1].Status != "auto" {
+		t.Errorf("expected ep15 to resolve to auto, got %s (%s)", curr.Shows[0].Items[1].Status, curr.Shows[0].Items[1].Note)
+	}
+	if err := plextv.MergePlan(&plextv.Plan{Root: "/other"}, curr); err == nil {
+		t.Error("expected error when roots differ")
+	}
+}

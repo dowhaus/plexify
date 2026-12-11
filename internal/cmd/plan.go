@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dowhaus/apprun"
+	"github.com/dowhaus/plexify/internal/fsutil"
 	"github.com/dowhaus/plexify/internal/plexify"
 	"github.com/dowhaus/plexify/internal/tmdb"
 )
@@ -23,6 +24,7 @@ func PlanCmd(c *apprun.Cmd) func() error {
 	source := c.RegisterString("source", "", "tmdb", "metadata database to query", apprun.OneOf("tmdb"))
 	limit := c.RegisterInt("limit", "", 0, "only look at the first N files")
 	noProbe := c.RegisterBool("no-ffprobe", "", false, "do not use ffprobe runtimes to break ties")
+	overwrite := c.RegisterBool("overwrite", "", false, "overwrite existing plan file instead of resuming")
 	sum := c.AddSummary("plexify plan")
 
 	return func() error {
@@ -52,6 +54,15 @@ func PlanCmd(c *apprun.Cmd) func() error {
 			Created: time.Now(),
 			Items:   items,
 		}
+		if !overwrite && fsutil.Exists(out) {
+			prev, err := plexify.LoadPlan(out)
+			if err != nil {
+				return fmt.Errorf("load existing plan %s: %w (use --overwrite to replace)", out, err)
+			}
+			if err := plexify.MergePlan(prev, p); err != nil {
+				return err
+			}
+		}
 		slog.Info("library scanned", "source", source, "to_process", len(items), "already_compliant", already)
 
 		opts := []plexify.MatchOption{plexify.WithRoot(absRoot), plexify.WithIDs(addIDs)}
@@ -64,15 +75,23 @@ func PlanCmd(c *apprun.Cmd) func() error {
 		}
 
 		ctx := c.Context()
-		for i, it := range items {
+		reused := 0
+		for i, it := range p.Items {
+			if it.Status != "" {
+				reused++
+				continue
+			}
 			if err := matcher.Match(ctx, p, it); err != nil {
-				_ = plexify.SavePlan(p, out)
+				if saveErr := plexify.SavePlan(p, out); saveErr != nil {
+					slog.Warn("failed to save partial plan", "path", out, "err", saveErr)
+				}
 				return fmt.Errorf("at %s: %w (partial plan saved to %s)", it.Src, err, out)
 			}
 			if (i+1)%25 == 0 {
-				slog.Info("matching progress", "matched", i+1, "total", len(items))
+				slog.Info("matching progress", "matched", i+1, "total", len(p.Items))
 			}
 		}
+		sum.SetCounter("reused", int64(reused))
 
 		if err := plexify.SavePlan(p, out); err != nil {
 			return err
@@ -80,7 +99,7 @@ func PlanCmd(c *apprun.Cmd) func() error {
 
 		sum.SetField("plan", out)
 		sum.SetCounter("already_compliant", int64(already))
-		for _, it := range items {
+		for _, it := range p.Items {
 			sum.Inc(it.Status)
 		}
 		slog.Info("wrote plan", "path", out)

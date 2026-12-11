@@ -78,6 +78,34 @@ func LoadPlan(path string) (*Plan, error) {
 	return &p, nil
 }
 
+// MergePlan preserves already-matched or reviewed items from prev when updating p.
+// Items in p whose Src matches an item in prev with a non-empty Status keep their
+// prior Status, Candidates, Suggested, Chosen, Dest, and RuntimeMin.
+func MergePlan(prev, p *Plan) error {
+	if prev == nil || p == nil {
+		return nil
+	}
+	if prev.Root != "" && p.Root != "" && prev.Root != p.Root {
+		return fmt.Errorf("existing plan root %q does not match %q (use --overwrite to replace)", prev.Root, p.Root)
+	}
+	bySrc := make(map[string]*Item, len(prev.Items))
+	for _, it := range prev.Items {
+		if it.Status != "" {
+			bySrc[it.Src] = it
+		}
+	}
+	for i, it := range p.Items {
+		old, ok := bySrc[it.Src]
+		if !ok {
+			continue
+		}
+		old.ID = it.ID
+		old.Companions = it.Companions
+		p.Items[i] = old
+	}
+	return nil
+}
+
 // Scan finds video files under root. Files already in a "Title (Year)" folder
 // with a matching filename are counted in already and left untouched.
 func Scan(root, boxed string, limit int) (items []*Item, already int, err error) {
@@ -107,7 +135,10 @@ func Scan(root, boxed string, limit int) (items []*Item, already int, err error)
 		if limit > 0 && len(items) >= limit {
 			return filepath.SkipAll
 		}
-		rel, _ := filepath.Rel(root, path)
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
 		dir := filepath.Dir(rel)
 		stem := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 
@@ -184,11 +215,11 @@ func Show(p *Plan, status string, out io.Writer) (map[string]int, error) {
 		if status != "" && it.Status != status {
 			continue
 		}
-		_, _ = fmt.Fprintf(out, "[%s] %s\n", it.Status, it.Src)
+		fsutil.Printf(out, "[%s] %s\n", it.Status, it.Src)
 		if it.Dest != "" {
-			_, _ = fmt.Fprintf(out, "      -> %s\n", it.Dest)
+			fsutil.Printf(out, "      -> %s\n", it.Dest)
 		} else {
-			_, _ = fmt.Fprintf(out, "      guessed %q (%d), %d candidates\n", it.GuessTitle, it.GuessYear, len(it.Candidates))
+			fsutil.Printf(out, "      guessed %q (%d), %d candidates\n", it.GuessTitle, it.GuessYear, len(it.Candidates))
 		}
 	}
 	keys := make([]string, 0, len(counts))
@@ -196,11 +227,11 @@ func Show(p *Plan, status string, out io.Writer) (map[string]int, error) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	_, _ = fmt.Fprint(out, "\ntotals:")
+	fsutil.Print(out, "\ntotals:")
 	for _, k := range keys {
-		_, _ = fmt.Fprintf(out, "  %s=%d", k, counts[k])
+		fsutil.Printf(out, "  %s=%d", k, counts[k])
 	}
-	_, _ = fmt.Fprintln(out)
+	fsutil.Println(out)
 	return counts, nil
 }
 
@@ -372,6 +403,7 @@ func (m *matcher) pickByRuntime(ctx context.Context, it *Item, fileMin, poolLen 
 
 // ProbeRuntime runs ffprobe to determine a video file's runtime in minutes.
 func ProbeRuntime(ctx context.Context, path string) int {
+	//nolint:gosec // path is a local media file discovered under the library root
 	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration",
 		"-of", "default=nw=1:nk=1", path).Output()
 	if err != nil {

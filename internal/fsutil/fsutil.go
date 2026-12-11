@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,7 +48,7 @@ func SaveJSON(path string, v any) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -55,7 +56,7 @@ func SaveJSON(path string, v any) error {
 
 // LoadJSON reads and decodes JSON from path into v.
 func LoadJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // user-supplied plan or config file path
 	if err != nil {
 		return err
 	}
@@ -63,6 +64,34 @@ func LoadJSON(path string, v any) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
+}
+
+// Printf writes formatted output to w, logging any write error at debug level.
+func Printf(w io.Writer, format string, args ...any) {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		slog.Debug("write output failed", "err", err)
+	}
+}
+
+// Println writes a line to w, logging any write error at debug level.
+func Println(w io.Writer, args ...any) {
+	if _, err := fmt.Fprintln(w, args...); err != nil {
+		slog.Debug("write output failed", "err", err)
+	}
+}
+
+// Print writes args to w, logging any write error at debug level.
+func Print(w io.Writer, args ...any) {
+	if _, err := fmt.Fprint(w, args...); err != nil {
+		slog.Debug("write output failed", "err", err)
+	}
+}
+
+// CloseQuietly closes c and logs any error at debug level.
+func CloseQuietly(c io.Closer, target string) {
+	if err := c.Close(); err != nil {
+		slog.Debug("close failed", "target", target, "err", err)
+	}
 }
 
 func isJunkFile(name string) bool {
@@ -84,7 +113,10 @@ func removeIfEmpty(dir string) bool {
 		}
 	}
 	for _, e := range entries {
-		_ = os.Remove(filepath.Join(dir, e.Name()))
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			slog.Debug("failed to remove junk file", "file", e.Name(), "err", err)
+			return false
+		}
 	}
 	return os.Remove(dir) == nil
 }
@@ -167,11 +199,11 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 		}
 	}
 
-	f, err := os.Open(manifest)
+	f, err := os.Open(manifest) //nolint:gosec // user-supplied manifest file path
 	if err != nil {
 		return UndoResult{}, err
 	}
-	defer func() { _ = f.Close() }()
+	defer CloseQuietly(f, manifest)
 
 	var lines []ManifestLine
 	sc := bufio.NewScanner(f)
@@ -188,29 +220,28 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 	}
 
 	var res UndoResult
-	for i := len(lines) - 1; i >= 0; i-- {
-		l := lines[i]
+	for _, l := range slices.Backward(lines) {
 		switch {
 		case !Exists(l.Dst):
 			res.Skipped++
 			continue
 		case Exists(l.Src):
-			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: original path is occupied\n", l.Src)
+			Printf(cfg.out, "SKIP  %s: original path is occupied\n", l.Src)
 			res.Skipped++
 			continue
 		}
 		if !cfg.update {
 			slog.Info("would restore file", "src", l.Dst, "dst", l.Src)
-			_, _ = fmt.Fprintf(cfg.out, "%s\n   -> %s\n", l.Dst, l.Src)
+			Printf(cfg.out, "%s\n   -> %s\n", l.Dst, l.Src)
 			res.Restored++
 			continue
 		}
 		slog.Info("restoring file", "src", l.Dst, "dst", l.Src)
-		if err := os.MkdirAll(filepath.Dir(l.Src), 0o775); err != nil {
+		if err := os.MkdirAll(filepath.Dir(l.Src), 0o750); err != nil {
 			return res, err
 		}
 		if err := os.Rename(l.Dst, l.Src); err != nil {
-			_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", l.Dst, err)
+			Printf(cfg.out, "FAIL  %s: %v\n", l.Dst, err)
 			res.Skipped++
 			continue
 		}
@@ -221,6 +252,6 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 	if cfg.update {
 		verb = "restored"
 	}
-	_, _ = fmt.Fprintf(cfg.out, "%s %d, skipped %d\n", verb, res.Restored, res.Skipped)
+	Printf(cfg.out, "%s %d, skipped %d\n", verb, res.Restored, res.Skipped)
 	return res, nil
 }

@@ -11,5 +11,36 @@ permissions:
   pull-requests: read
 
 jobs:
-  ci:
-    uses: dowhaus/.github/.github/workflows/go-ci.yml@main
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: actions/checkout@v7
+        with:
+          repository: dowhaus/.github
+          sparse-checkout: .golangci.yml
+          path: .dowhaus-cfg
+      - run: |
+          cp .dowhaus-cfg/.golangci.yml .golangci.yml
+          rm -rf .dowhaus-cfg
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+      - run: rm -f .golangci.yml
+      - run: go run github.com/dowhaus/lint/cmd/dowhaus-lint@latest ./...
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+
+  semantic-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

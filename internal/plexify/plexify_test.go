@@ -560,3 +560,33 @@ func TestEdgeCasesShowApplyUndoPlanIO(t *testing.T) {
 		t.Errorf("expected 2 skipped in Undo, got %+v err=%v", uRes, err)
 	}
 }
+
+func TestMergePlan(t *testing.T) {
+	prev := &plexify.Plan{
+		Root: "/media/Movies",
+		Items: []*plexify.Item{
+			{ID: 1, Src: "a.avi", Status: "approved", Dest: "A (2000)/A (2000).avi"},
+			{ID: 2, Src: "b.avi", Status: ""},
+		},
+	}
+	curr := &plexify.Plan{
+		Root: "/media/Movies",
+		Items: []*plexify.Item{
+			{ID: 1, Src: "a.avi", Companions: []plexify.Companion{{Src: "a.srt", Suffix: ".srt"}}},
+			{ID: 2, Src: "b.avi"},
+		},
+	}
+	if err := plexify.MergePlan(prev, curr); err != nil {
+		t.Fatal(err)
+	}
+	if curr.Items[0].Status != "approved" || len(curr.Items[0].Companions) != 1 {
+		t.Errorf("expected a.avi preserved with updated companions: %+v", curr.Items[0])
+	}
+	if curr.Items[1].Status != "" {
+		t.Errorf("expected b.avi to remain unmatched/empty status: %+v", curr.Items[1])
+	}
+
+	if err := plexify.MergePlan(&plexify.Plan{Root: "/other"}, curr); err == nil {
+		t.Error("expected error when roots differ")
+	}
+}

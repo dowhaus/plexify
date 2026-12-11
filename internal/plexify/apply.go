@@ -145,7 +145,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		}
 	}
 
-	_, _ = fmt.Fprintf(cfg.out, "%d movies to move, %d left alone (unreviewed, skipped or unmatched)\n", len(todo), res.Skipped)
+	fsutil.Printf(cfg.out, "%d movies to move, %d left alone (unreviewed, skipped or unmatched)\n", len(todo), res.Skipped)
 	if len(todo) == 0 {
 		return res, nil
 	}
@@ -155,7 +155,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		ans, ok := askLine(context.Background(), reader, cfg.out, "Proceed? [y/N] ")
 		if !ok || !strings.EqualFold(ans, "y") {
 			res.Aborted = true
-			_, _ = fmt.Fprintln(cfg.out, "aborted, nothing changed")
+			fsutil.Println(cfg.out, "aborted, nothing changed")
 			return res, nil
 		}
 	}
@@ -166,18 +166,18 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			return res, errors.New("plexify: manifest path is required when update is enabled")
 		}
 		var err error
-		mf, err = os.OpenFile(cfg.manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		mf, err = os.OpenFile(cfg.manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			return res, err
 		}
-		defer func() { _ = mf.Close() }()
-		_, _ = fmt.Fprintf(cfg.out, "undo manifest: %s\n", cfg.manifest)
+		defer fsutil.CloseQuietly(mf, cfg.manifest)
+		fsutil.Printf(cfg.out, "undo manifest: %s\n", cfg.manifest)
 	}
 
 	for _, it := range todo {
 		ms := p.movesFor(it)
 		if why, bad := conflicts[it.ID]; bad {
-			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: %s\n", it.Src, why)
+			fsutil.Printf(cfg.out, "SKIP  %s: %s\n", it.Src, why)
 			res.Failed++
 			continue
 		}
@@ -185,7 +185,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			if fsutil.Exists(ms[0].dst) {
 				res.Already++
 			} else {
-				_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: source is missing\n", it.Src)
+				fsutil.Printf(cfg.out, "SKIP  %s: source is missing\n", it.Src)
 				res.Failed++
 			}
 			continue
@@ -198,21 +198,24 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			}
 		}
 		if blocked != "" {
-			rel, _ := filepath.Rel(p.Root, blocked)
-			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: destination already exists (%s)\n", it.Src, rel)
+			rel, relErr := filepath.Rel(p.Root, blocked)
+			if relErr != nil {
+				rel = blocked
+			}
+			fsutil.Printf(cfg.out, "SKIP  %s: destination already exists (%s)\n", it.Src, rel)
 			res.Failed++
 			continue
 		}
 		if !cfg.update {
 			slog.Info("would move movie", "src", it.Src, "dst", it.Dest, "companions", len(ms)-1)
-			_, _ = fmt.Fprintf(cfg.out, "%s\n   -> %s\n", it.Src, it.Dest)
+			fsutil.Printf(cfg.out, "%s\n   -> %s\n", it.Src, it.Dest)
 			res.Done++
 			continue
 		}
 
 		slog.Info("moving movie", "src", it.Src, "dst", it.Dest, "companions", len(ms)-1)
-		if err := os.MkdirAll(filepath.Dir(ms[0].dst), 0o775); err != nil {
-			_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
+		if err := os.MkdirAll(filepath.Dir(ms[0].dst), 0o750); err != nil {
+			fsutil.Printf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
 			res.Failed++
 			continue
 		}
@@ -222,7 +225,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 				continue
 			}
 			if err := os.Rename(m.src, m.dst); err != nil {
-				_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
+				fsutil.Printf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
 				ok = false
 				break
 			}
@@ -246,9 +249,9 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 	if cfg.update {
 		verb = "moved"
 	}
-	_, _ = fmt.Fprintf(cfg.out, "\n%s %d, already done %d, failed/skipped %d\n", verb, res.Done, res.Already, res.Failed)
+	fsutil.Printf(cfg.out, "\n%s %d, already done %d, failed/skipped %d\n", verb, res.Done, res.Already, res.Failed)
 	if res.Leftover > 0 {
-		_, _ = fmt.Fprintf(cfg.out, "%d old folders still hold other files and were left in place\n", res.Leftover)
+		fsutil.Printf(cfg.out, "%d old folders still hold other files and were left in place\n", res.Leftover)
 	}
 	return res, nil
 }

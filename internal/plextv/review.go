@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dowhaus/plexify/internal/fsutil"
 	"github.com/dowhaus/plexify/internal/names"
 	"github.com/dowhaus/plexify/internal/tmdb"
 )
@@ -58,7 +59,7 @@ func askLine(ctx context.Context, r *bufio.Reader, out io.Writer, prompt string)
 	if ctx.Err() != nil {
 		return "", false
 	}
-	_, _ = fmt.Fprint(out, prompt)
+	fsutil.Print(out, prompt)
 	ch := make(chan readLineResult, 1)
 	go func() {
 		line, err := r.ReadString('\n')
@@ -66,7 +67,7 @@ func askLine(ctx context.Context, r *bufio.Reader, out io.Writer, prompt string)
 	}()
 	select {
 	case <-ctx.Done():
-		_, _ = fmt.Fprintln(out)
+		fsutil.Println(out)
 		return "", false
 	case res := <-ch:
 		if res.err != nil && res.line == "" {
@@ -116,20 +117,17 @@ func Review(ctx context.Context, p *Plan, planPath string, r *Resolver, opts ...
 		}
 	}
 	if len(shows) > 0 {
-		_, _ = fmt.Fprintf(cfg.out, "%d shows to look at. Progress is saved after every answer, so you can quit and resume.\n", len(shows))
+		fsutil.Printf(cfg.out, "%d shows to look at. Progress is saved after every answer, so you can quit and resume.\n", len(shows))
 	}
 	for n, sh := range shows {
-		quit, err := reviewShow(ctx, sh, n+1, len(shows), r, reader, cfg.out)
-		if err != nil {
-			return res, err
-		}
+		quit := reviewShow(ctx, sh, n+1, len(shows), r, reader, cfg.out)
 		MarkDuplicates(p)
 		if err := SavePlan(p, planPath); err != nil {
 			return res, err
 		}
 		if quit {
 			res.Quit = true
-			_, _ = fmt.Fprintln(cfg.out, "saved, quitting")
+			fsutil.Println(cfg.out, "saved, quitting")
 			return res, nil
 		}
 		res.ShowsReviewed++
@@ -151,29 +149,29 @@ func Review(ctx context.Context, p *Plan, planPath string, r *Resolver, opts ...
 		}
 	}
 	if len(todo) == 0 {
-		_, _ = fmt.Fprintln(cfg.out, "\nnothing left to review")
+		fsutil.Println(cfg.out, "\nnothing left to review")
 		return res, nil
 	}
-	_, _ = fmt.Fprintf(cfg.out, "\n%d episodes to look at.\n", len(todo))
+	fsutil.Printf(cfg.out, "\n%d episodes to look at.\n", len(todo))
 	for n, t := range todo {
 		quit, err := reviewItem(ctx, t.sh, t.it, n+1, len(todo), r, reader, cfg.out)
 		if err != nil {
 			return res, err
 		}
 		if other := collides(p, t.it); other != nil && t.it.Status == "approved" {
-			_, _ = fmt.Fprintf(cfg.out, "  warning: %s is already going to the same place; apply will skip one of them.\n  Review %s again (or skip it) before applying.\n", other.Src, t.it.Src)
+			fsutil.Printf(cfg.out, "  warning: %s is already going to the same place; apply will skip one of them.\n  Review %s again (or skip it) before applying.\n", other.Src, t.it.Src)
 		}
 		if err := SavePlan(p, planPath); err != nil {
 			return res, err
 		}
 		if quit {
 			res.Quit = true
-			_, _ = fmt.Fprintln(cfg.out, "saved, quitting")
+			fsutil.Println(cfg.out, "saved, quitting")
 			return res, nil
 		}
 		res.EpisodesReviewed++
 	}
-	_, _ = fmt.Fprintln(cfg.out, "\nreview finished")
+	fsutil.Println(cfg.out, "\nreview finished")
 	return res, nil
 }
 
@@ -188,28 +186,28 @@ func candLine(i int, c tmdb.ShowCand, suggested bool) string {
 	return s
 }
 
-func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader *bufio.Reader, out io.Writer) (bool, error) {
+func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader *bufio.Reader, out io.Writer) bool {
 	for {
-		_, _ = fmt.Fprintf(out, "\n[%d/%d] show folder: %s  (%d files)\n", n, total, sh.rel(), len(sh.Items))
-		_, _ = fmt.Fprintf(out, "  guessed: %q", sh.GuessName)
+		fsutil.Printf(out, "\n[%d/%d] show folder: %s  (%d files)\n", n, total, sh.rel(), len(sh.Items))
+		fsutil.Printf(out, "  guessed: %q", sh.GuessName)
 		if sh.GuessYear > 0 {
-			_, _ = fmt.Fprintf(out, " (%d)", sh.GuessYear)
+			fsutil.Printf(out, " (%d)", sh.GuessYear)
 		}
-		_, _ = fmt.Fprintln(out)
+		fsutil.Println(out)
 		if len(sh.Items) > 0 {
-			_, _ = fmt.Fprintf(out, "  e.g. %s\n", sh.Items[0].Src)
+			fsutil.Printf(out, "  e.g. %s\n", sh.Items[0].Src)
 		}
 		if sh.Note != "" {
-			_, _ = fmt.Fprintf(out, "  note: %s\n", sh.Note)
+			fsutil.Printf(out, "  note: %s\n", sh.Note)
 		}
 		if sh.Status == "auto" && sh.Chosen != nil {
-			_, _ = fmt.Fprintf(out, "  proposed: %s (%d) tmdb-%d, %s\n", sh.Chosen.Name, sh.Chosen.Year, sh.Chosen.ID, countsSummary(sh.Items))
+			fsutil.Printf(out, "  proposed: %s (%d) tmdb-%d, %s\n", sh.Chosen.Name, sh.Chosen.Year, sh.Chosen.ID, countsSummary(sh.Items))
 		}
 		for i, c := range sh.Candidates {
-			_, _ = fmt.Fprintln(out, candLine(i+1, c, sh.Suggested == i+1 && sh.Status != "auto"))
+			fsutil.Println(out, candLine(i+1, c, sh.Suggested == i+1 && sh.Status != "auto"))
 		}
 		if len(sh.Candidates) == 0 {
-			_, _ = fmt.Fprintln(out, "  (no candidates)")
+			fsutil.Println(out, "  (no candidates)")
 		}
 
 		prompt := "  number=pick  s=skip show  n=new search  i=tmdb id  q=quit"
@@ -221,37 +219,37 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		}
 		ans, ok := askLine(ctx, reader, out, prompt+"\n> ")
 		if !ok {
-			return true, nil
+			return true
 		}
 		pick := func(c tmdb.ShowCand) bool {
 			if err := r.chooseShow(ctx, sh, c, "approved"); err != nil {
-				_, _ = fmt.Fprintln(out, "  couldn't load that show's episodes:", err)
+				fsutil.Println(out, "  couldn't load that show's episodes:", err)
 				return false
 			}
-			_, _ = fmt.Fprintf(out, "  -> %s (%d): %s\n", c.Name, c.Year, countsSummary(sh.Items))
+			fsutil.Printf(out, "  -> %s (%d): %s\n", c.Name, c.Year, countsSummary(sh.Items))
 			return true
 		}
 		switch ans {
 		case "q":
-			return true, nil
+			return true
 		case "s":
 			sh.Status = "skip"
-			return false, nil
+			return false
 		case "":
 			if sh.Status == "auto" {
-				return false, nil
+				return false
 			}
 			if sh.Suggested > 0 {
 				if pick(sh.Candidates[sh.Suggested-1]) {
-					return false, nil
+					return false
 				}
 				continue
 			}
-			_, _ = fmt.Fprintln(out, "  nothing to accept; pick a number, search, or skip")
+			fsutil.Println(out, "  nothing to accept; pick a number, search, or skip")
 		case "n":
 			q, ok := askLine(ctx, reader, out, "  search for (e.g. Battlestar Galactica 2003): ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			if q == "" {
 				continue
@@ -262,7 +260,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 			}
 			res, err := r.tv.SearchShow(ctx, name, year)
 			if err != nil {
-				_, _ = fmt.Fprintln(out, "  search failed:", err)
+				fsutil.Println(out, "  search failed:", err)
 				continue
 			}
 			if len(res) > 8 {
@@ -275,7 +273,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		case "i":
 			v, ok := askLine(ctx, reader, out, "  tmdb tv id: ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			id, convErr := strconv.Atoi(v)
 			if convErr != nil {
@@ -283,20 +281,20 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 			}
 			c, err := r.tv.ShowByID(ctx, id)
 			if err != nil {
-				_, _ = fmt.Fprintln(out, "  lookup failed:", err)
+				fsutil.Println(out, "  lookup failed:", err)
 				continue
 			}
 			if pick(c) {
-				return false, nil
+				return false
 			}
 		default:
 			i, convErr := strconv.Atoi(ans)
 			if convErr != nil || i < 1 || i > len(sh.Candidates) {
-				_, _ = fmt.Fprintln(out, "  not a valid choice")
+				fsutil.Println(out, "  not a valid choice")
 				continue
 			}
 			if pick(sh.Candidates[i-1]) {
-				return false, nil
+				return false
 			}
 		}
 	}
@@ -308,7 +306,7 @@ func reviewItem(ctx context.Context, sh *Show, it *Item, n, total int, r *Resolv
 		return false, err
 	}
 	for {
-		_, _ = fmt.Fprintf(out, "\n[%d/%d] %s\n", n, total, it.Src)
+		fsutil.Printf(out, "\n[%d/%d] %s\n", n, total, it.Src)
 		says := "(no episode number found)"
 		if it.GuessEp > 0 {
 			says = fmt.Sprintf("episode %d", it.GuessEp)
@@ -319,16 +317,16 @@ func reviewItem(ctx context.Context, sh *Show, it *Item, n, total int, r *Resolv
 		if it.GuessTitle != "" {
 			says += fmt.Sprintf(" %q", it.GuessTitle)
 		}
-		_, _ = fmt.Fprintf(out, "  show: %s (%d)   file says: %s\n", sh.Chosen.Name, sh.Chosen.Year, says)
+		fsutil.Printf(out, "  show: %s (%d)   file says: %s\n", sh.Chosen.Name, sh.Chosen.Year, says)
 		if it.Note != "" {
-			_, _ = fmt.Fprintf(out, "  note: %s\n", it.Note)
+			fsutil.Printf(out, "  note: %s\n", it.Note)
 		}
 		for i, a := range it.Alts {
 			mark := ""
 			if it.Suggested == i+1 {
 				mark = "   <- suggested"
 			}
-			_, _ = fmt.Fprintf(out, "  %d) s%02de%02d  %q%s\n", i+1, a.Season, a.Ep, a.Name, mark)
+			fsutil.Printf(out, "  %d) s%02de%02d  %q%s\n", i+1, a.Season, a.Ep, a.Name, mark)
 		}
 
 		prompt := "  number=pick  e=enter season/episode  s=skip  q=quit"
@@ -342,7 +340,7 @@ func reviewItem(ctx context.Context, sh *Show, it *Item, n, total int, r *Resolv
 		take := func(season, ep int) bool {
 			e := findEp(seasons, season, ep)
 			if e == nil {
-				_, _ = fmt.Fprintf(out, "  TMDB has no S%02dE%02d for this show\n", season, ep)
+				fsutil.Printf(out, "  TMDB has no S%02dE%02d for this show\n", season, ep)
 				return false
 			}
 			r.setItem(sh, it, season, ep, 0, e.Name, "approved")
@@ -361,7 +359,7 @@ func reviewItem(ctx context.Context, sh *Show, it *Item, n, total int, r *Resolv
 			}
 			s, e, ok := names.ParseSE(v, it.GuessSeason, it.HasSeason)
 			if !ok {
-				_, _ = fmt.Fprintln(out, "  couldn't read that")
+				fsutil.Println(out, "  couldn't read that")
 				continue
 			}
 			if take(s, e) {
@@ -375,11 +373,11 @@ func reviewItem(ctx context.Context, sh *Show, it *Item, n, total int, r *Resolv
 				}
 				continue
 			}
-			_, _ = fmt.Fprintln(out, "  nothing to accept; pick a number, enter an episode, or skip")
+			fsutil.Println(out, "  nothing to accept; pick a number, enter an episode, or skip")
 		default:
 			i, convErr := strconv.Atoi(ans)
 			if convErr != nil || i < 1 || i > len(it.Alts) {
-				_, _ = fmt.Fprintln(out, "  not a valid choice")
+				fsutil.Println(out, "  not a valid choice")
 				continue
 			}
 			if take(it.Alts[i-1].Season, it.Alts[i-1].Ep) {

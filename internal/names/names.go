@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -54,10 +55,14 @@ func GuessFrom(stem, folder string, boxed bool) Guess {
 	s := strings.ReplaceAll(stem, "_", " ")
 
 	if m := reDashPart.FindStringSubmatchIndex(s); m != nil {
-		g.Part, _ = strconv.Atoi(s[m[2]:m[3]])
+		if n, err := strconv.Atoi(s[m[2]:m[3]]); err == nil {
+			g.Part = n
+		}
 		s = s[:m[0]]
 	} else if m := reDiscPart.FindStringSubmatchIndex(s); m != nil {
-		g.Part, _ = strconv.Atoi(s[m[2]:m[3]])
+		if n, err := strconv.Atoi(s[m[2]:m[3]]); err == nil {
+			g.Part = n
+		}
 		s = s[:m[0]]
 	}
 
@@ -84,12 +89,15 @@ func GuessFrom(stem, folder string, boxed bool) Guess {
 
 func cutYear(s string) (int, string) {
 	all := reYear.FindAllStringSubmatchIndex(s, -1)
-	for i := len(all) - 1; i >= 0; i-- {
-		start, end := all[i][2], all[i][3]
+	for _, idx := range slices.Backward(all) {
+		start, end := idx[2], idx[3]
 		if start == 0 {
 			continue
 		}
-		y, _ := strconv.Atoi(s[start:end])
+		y, err := strconv.Atoi(s[start:end])
+		if err != nil {
+			continue
+		}
 		return y, strings.TrimRight(s[:start], " ._-([")
 	}
 	return 0, s
