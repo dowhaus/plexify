@@ -82,7 +82,9 @@ func PlanCmd(c *apprun.Cmd) func() error {
 				continue
 			}
 			if err := matcher.Match(ctx, p, it); err != nil {
-				_ = plexify.SavePlan(p, out)
+				if saveErr := plexify.SavePlan(p, out); saveErr != nil {
+					slog.Warn("failed to save partial plan", "path", out, "err", saveErr)
+				}
 				return fmt.Errorf("at %s: %w (partial plan saved to %s)", it.Src, err, out)
 			}
 			if (i+1)%25 == 0 {

@@ -75,13 +75,17 @@ func TVPlanCmd(c *apprun.Cmd) func() error {
 		for i, sh := range p.Shows {
 			if sh.Status != "" {
 				if err := resolver.ResolvePending(ctx, sh); err != nil {
-					_ = plextv.SavePlan(p, out)
+					if saveErr := plextv.SavePlan(p, out); saveErr != nil {
+						slog.Warn("failed to save partial plan", "path", out, "err", saveErr)
+					}
 					return fmt.Errorf("at %s: %w (partial plan saved to %s)", sh.Dir, err, out)
 				}
 				continue
 			}
 			if err := resolver.MatchShow(ctx, sh); err != nil {
-				_ = plextv.SavePlan(p, out)
+				if saveErr := plextv.SavePlan(p, out); saveErr != nil {
+					slog.Warn("failed to save partial plan", "path", out, "err", saveErr)
+				}
 				return fmt.Errorf("at %s: %w (partial plan saved to %s)", sh.Dir, err, out)
 			}
 			slog.Info("matched show", "index", i+1, "total", len(p.Shows), "dir", sh.Dir, "status", sh.Status)

@@ -171,7 +171,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			return res, errors.New("plextv: manifest path is required when update is enabled")
 		}
 		var err error
-		mf, err = os.OpenFile(cfg.manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		mf, err = os.OpenFile(cfg.manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			return res, err
 		}
@@ -210,7 +210,10 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			}
 		}
 		if blocked != "" {
-			rel, _ := filepath.Rel(p.Root, blocked)
+			rel, relErr := filepath.Rel(p.Root, blocked)
+			if relErr != nil {
+				rel = blocked
+			}
 			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: destination already exists (%s)\n", it.Src, rel)
 			res.Failed++
 			continue
@@ -223,7 +226,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		}
 
 		slog.Info("moving episode", "src", it.Src, "dst", it.Dest, "companions", len(ms)-1)
-		if err := os.MkdirAll(filepath.Dir(ms[0].dst), 0o775); err != nil {
+		if err := os.MkdirAll(filepath.Dir(ms[0].dst), 0o750); err != nil {
 			_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
 			res.Failed++
 			continue
@@ -254,7 +257,10 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 	for d := range touched.All() {
 		fsutil.RemoveEmptyUp(d, p.Root)
 		if fsutil.Exists(d) {
-			rel, _ := filepath.Rel(p.Root, d)
+			rel, relErr := filepath.Rel(p.Root, d)
+			if relErr != nil {
+				rel = d
+			}
 			leftover = append(leftover, rel)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,7 +48,7 @@ func SaveJSON(path string, v any) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -55,7 +56,7 @@ func SaveJSON(path string, v any) error {
 
 // LoadJSON reads and decodes JSON from path into v.
 func LoadJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // user-supplied plan or config file path
 	if err != nil {
 		return err
 	}
@@ -167,7 +168,7 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 		}
 	}
 
-	f, err := os.Open(manifest)
+	f, err := os.Open(manifest) //nolint:gosec // user-supplied manifest file path
 	if err != nil {
 		return UndoResult{}, err
 	}
@@ -188,8 +189,7 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 	}
 
 	var res UndoResult
-	for i := len(lines) - 1; i >= 0; i-- {
-		l := lines[i]
+	for _, l := range slices.Backward(lines) {
 		switch {
 		case !Exists(l.Dst):
 			res.Skipped++
@@ -206,7 +206,7 @@ func Undo(manifest string, opts ...UndoOption) (UndoResult, error) {
 			continue
 		}
 		slog.Info("restoring file", "src", l.Dst, "dst", l.Src)
-		if err := os.MkdirAll(filepath.Dir(l.Src), 0o775); err != nil {
+		if err := os.MkdirAll(filepath.Dir(l.Src), 0o750); err != nil {
 			return res, err
 		}
 		if err := os.Rename(l.Dst, l.Src); err != nil {

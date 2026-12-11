@@ -119,10 +119,7 @@ func Review(ctx context.Context, p *Plan, planPath string, r *Resolver, opts ...
 		_, _ = fmt.Fprintf(cfg.out, "%d shows to look at. Progress is saved after every answer, so you can quit and resume.\n", len(shows))
 	}
 	for n, sh := range shows {
-		quit, err := reviewShow(ctx, sh, n+1, len(shows), r, reader, cfg.out)
-		if err != nil {
-			return res, err
-		}
+		quit := reviewShow(ctx, sh, n+1, len(shows), r, reader, cfg.out)
 		MarkDuplicates(p)
 		if err := SavePlan(p, planPath); err != nil {
 			return res, err
@@ -188,7 +185,7 @@ func candLine(i int, c tmdb.ShowCand, suggested bool) string {
 	return s
 }
 
-func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader *bufio.Reader, out io.Writer) (bool, error) {
+func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader *bufio.Reader, out io.Writer) bool {
 	for {
 		_, _ = fmt.Fprintf(out, "\n[%d/%d] show folder: %s  (%d files)\n", n, total, sh.rel(), len(sh.Items))
 		_, _ = fmt.Fprintf(out, "  guessed: %q", sh.GuessName)
@@ -221,7 +218,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		}
 		ans, ok := askLine(ctx, reader, out, prompt+"\n> ")
 		if !ok {
-			return true, nil
+			return true
 		}
 		pick := func(c tmdb.ShowCand) bool {
 			if err := r.chooseShow(ctx, sh, c, "approved"); err != nil {
@@ -233,17 +230,17 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		}
 		switch ans {
 		case "q":
-			return true, nil
+			return true
 		case "s":
 			sh.Status = "skip"
-			return false, nil
+			return false
 		case "":
 			if sh.Status == "auto" {
-				return false, nil
+				return false
 			}
 			if sh.Suggested > 0 {
 				if pick(sh.Candidates[sh.Suggested-1]) {
-					return false, nil
+					return false
 				}
 				continue
 			}
@@ -251,7 +248,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		case "n":
 			q, ok := askLine(ctx, reader, out, "  search for (e.g. Battlestar Galactica 2003): ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			if q == "" {
 				continue
@@ -275,7 +272,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 		case "i":
 			v, ok := askLine(ctx, reader, out, "  tmdb tv id: ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			id, convErr := strconv.Atoi(v)
 			if convErr != nil {
@@ -287,7 +284,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 				continue
 			}
 			if pick(c) {
-				return false, nil
+				return false
 			}
 		default:
 			i, convErr := strconv.Atoi(ans)
@@ -296,7 +293,7 @@ func reviewShow(ctx context.Context, sh *Show, n, total int, r *Resolver, reader
 				continue
 			}
 			if pick(sh.Candidates[i-1]) {
-				return false, nil
+				return false
 			}
 		}
 	}

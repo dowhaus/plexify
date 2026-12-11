@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -242,8 +243,8 @@ func folderSeason(relInShow string) (int, bool) {
 		return 0, false
 	}
 	parts := strings.Split(dir, string(filepath.Separator))
-	for i := len(parts) - 1; i >= 0; i-- {
-		if n, ok := names.SeasonOfDir(parts[i]); ok {
+	for _, p := range slices.Backward(parts) {
+		if n, ok := names.SeasonOfDir(p); ok {
 			return n, true
 		}
 	}
@@ -268,8 +269,14 @@ func scanShow(root, parent, dir string, nextID *int) (*Show, error) {
 		if !fsutil.IsVideo(d.Name()) {
 			return nil
 		}
-		relRoot, _ := filepath.Rel(root, path)
-		relShow, _ := filepath.Rel(showAbs, path)
+		relRoot, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		relShow, relErr := filepath.Rel(showAbs, path)
+		if relErr != nil {
+			return relErr
+		}
 		stem := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 
 		fSeason, hasF := folderSeason(relShow)

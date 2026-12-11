@@ -135,7 +135,10 @@ func Scan(root, boxed string, limit int) (items []*Item, already int, err error)
 		if limit > 0 && len(items) >= limit {
 			return filepath.SkipAll
 		}
-		rel, _ := filepath.Rel(root, path)
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
 		dir := filepath.Dir(rel)
 		stem := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 
@@ -400,6 +403,7 @@ func (m *matcher) pickByRuntime(ctx context.Context, it *Item, fileMin, poolLen 
 
 // ProbeRuntime runs ffprobe to determine a video file's runtime in minutes.
 func ProbeRuntime(ctx context.Context, path string) int {
+	//nolint:gosec // path is a local media file discovered under the library root
 	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration",
 		"-of", "default=nw=1:nk=1", path).Output()
 	if err != nil {

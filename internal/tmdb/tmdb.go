@@ -163,9 +163,9 @@ func (c *client) get(ctx context.Context, path string, q url.Values, out any) er
 			return err
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
-			wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			wait, convErr := strconv.Atoi(resp.Header.Get("Retry-After"))
 			_ = resp.Body.Close()
-			if wait <= 0 {
+			if convErr != nil || wait <= 0 {
 				wait = 2
 			}
 			slog.Debug("TMDB rate limited, retrying", "path", path, "attempt", attempt+1, "wait_sec", wait)
@@ -204,7 +204,9 @@ type tmdbMovie struct {
 func (m tmdbMovie) candidate() Candidate {
 	y := 0
 	if len(m.ReleaseDate) >= 4 {
-		y, _ = strconv.Atoi(m.ReleaseDate[:4])
+		if v, err := strconv.Atoi(m.ReleaseDate[:4]); err == nil {
+			y = v
+		}
 	}
 	return Candidate{
 		ID:         m.ID,
@@ -261,7 +263,9 @@ type tmdbShow struct {
 func (s tmdbShow) cand() ShowCand {
 	y := 0
 	if len(s.FirstAirDate) >= 4 {
-		y, _ = strconv.Atoi(s.FirstAirDate[:4])
+		if v, err := strconv.Atoi(s.FirstAirDate[:4]); err == nil {
+			y = v
+		}
 	}
 	return ShowCand{
 		ID:         s.ID,

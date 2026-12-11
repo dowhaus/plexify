@@ -87,10 +87,7 @@ func Review(ctx context.Context, p *Plan, planPath string, s tmdb.Searcher, opts
 	res := ReviewResult{Total: len(todo)}
 
 	for n, it := range todo {
-		quit, err := reviewOne(ctx, p, it, n+1, len(todo), s, reader, cfg.out)
-		if err != nil {
-			return res, err
-		}
+		quit := reviewOne(ctx, p, it, n+1, len(todo), s, reader, cfg.out)
 		if err := SavePlan(p, planPath); err != nil {
 			return res, err
 		}
@@ -166,7 +163,7 @@ func showItem(out io.Writer, n, total int, it *Item) {
 	}
 }
 
-func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Searcher, r *bufio.Reader, out io.Writer) (bool, error) {
+func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Searcher, r *bufio.Reader, out io.Writer) bool {
 	for {
 		showItem(out, n, total, it)
 		prompt := "  number=pick  s=skip  n=new search  i=tmdb id  q=quit"
@@ -178,27 +175,27 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 		}
 		ans, ok := askLine(ctx, r, out, prompt+"\n> ")
 		if !ok {
-			return true, nil
+			return true
 		}
 		switch ans {
 		case "q":
-			return true, nil
+			return true
 		case "s":
 			it.Status = "skip"
-			return false, nil
+			return false
 		case "":
 			if it.Status == "auto" {
-				return false, nil
+				return false
 			}
 			if it.Suggested > 0 {
 				Choose(p, it, it.Candidates[it.Suggested-1], "approved")
-				return false, nil
+				return false
 			}
 			_, _ = fmt.Fprintln(out, "  nothing to accept; pick a number, search, or skip")
 		case "n":
 			q, ok := askLine(ctx, r, out, "  search for (e.g. Crash 1996): ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			if q == "" {
 				continue
@@ -222,7 +219,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 		case "i":
 			v, ok := askLine(ctx, r, out, "  tmdb movie id: ")
 			if !ok {
-				return true, nil
+				return true
 			}
 			id, convErr := strconv.Atoi(v)
 			if convErr != nil {
@@ -234,7 +231,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 				continue
 			}
 			Choose(p, it, c, "approved")
-			return false, nil
+			return false
 		default:
 			i, convErr := strconv.Atoi(ans)
 			if convErr != nil || i < 1 || i > len(it.Candidates) {
@@ -242,7 +239,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 				continue
 			}
 			Choose(p, it, it.Candidates[i-1], "approved")
-			return false, nil
+			return false
 		}
 	}
 }
