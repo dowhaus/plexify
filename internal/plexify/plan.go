@@ -215,11 +215,11 @@ func Show(p *Plan, status string, out io.Writer) (map[string]int, error) {
 		if status != "" && it.Status != status {
 			continue
 		}
-		_, _ = fmt.Fprintf(out, "[%s] %s\n", it.Status, it.Src)
+		fsutil.Printf(out, "[%s] %s\n", it.Status, it.Src)
 		if it.Dest != "" {
-			_, _ = fmt.Fprintf(out, "      -> %s\n", it.Dest)
+			fsutil.Printf(out, "      -> %s\n", it.Dest)
 		} else {
-			_, _ = fmt.Fprintf(out, "      guessed %q (%d), %d candidates\n", it.GuessTitle, it.GuessYear, len(it.Candidates))
+			fsutil.Printf(out, "      guessed %q (%d), %d candidates\n", it.GuessTitle, it.GuessYear, len(it.Candidates))
 		}
 	}
 	keys := make([]string, 0, len(counts))
@@ -227,11 +227,11 @@ func Show(p *Plan, status string, out io.Writer) (map[string]int, error) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	_, _ = fmt.Fprint(out, "\ntotals:")
+	fsutil.Print(out, "\ntotals:")
 	for _, k := range keys {
-		_, _ = fmt.Fprintf(out, "  %s=%d", k, counts[k])
+		fsutil.Printf(out, "  %s=%d", k, counts[k])
 	}
-	_, _ = fmt.Fprintln(out)
+	fsutil.Println(out)
 	return counts, nil
 }
 

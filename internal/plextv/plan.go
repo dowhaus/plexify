@@ -373,24 +373,24 @@ func ShowPlan(p *Plan, verbose bool, status string, out io.Writer) (ShowSummary,
 		}
 
 		if sh.Chosen != nil {
-			_, _ = fmt.Fprintf(out, "[%-9s] %-35s -> %s (%d) tmdb-%d  [%d ok, %d review, %d unmatched]\n",
+			fsutil.Printf(out, "[%-9s] %-35s -> %s (%d) tmdb-%d  [%d ok, %d review, %d unmatched]\n",
 				sh.Status, sh.rel(), sh.Chosen.Name, sh.Chosen.Year, sh.Chosen.ID,
 				c["auto"]+c["approved"]+c["done"], c["review"], c["unmatched"])
 		} else {
-			_, _ = fmt.Fprintf(out, "[%-9s] %-35s (guessed %q %d, %d files)\n",
+			fsutil.Printf(out, "[%-9s] %-35s (guessed %q %d, %d files)\n",
 				sh.Status, sh.rel(), sh.GuessName, sh.GuessYear, len(sh.Items))
 		}
 		if verbose || status != "" {
 			for _, it := range matching {
 				if it.Dest != "" {
-					_, _ = fmt.Fprintf(out, "  [%-9s] %s -> %s\n", it.Status, it.Src, it.Dest)
+					fsutil.Printf(out, "  [%-9s] %s -> %s\n", it.Status, it.Src, it.Dest)
 				} else {
-					_, _ = fmt.Fprintf(out, "  [%-9s] %s (%s)\n", it.Status, it.Src, it.Note)
+					fsutil.Printf(out, "  [%-9s] %s (%s)\n", it.Status, it.Src, it.Note)
 				}
 			}
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\nshows=%d episodes=%d auto=%d approved=%d done=%d review=%d unmatched=%d skip=%d\n",
+	fsutil.Printf(out, "\nshows=%d episodes=%d auto=%d approved=%d done=%d review=%d unmatched=%d skip=%d\n",
 		sum.Shows, sum.Episodes, sum.Auto, sum.Approved, sum.Done, sum.Review, sum.Unmatched, sum.Skipped)
 	return sum, nil
 }

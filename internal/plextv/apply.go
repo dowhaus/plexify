@@ -150,7 +150,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		}
 	}
 
-	_, _ = fmt.Fprintf(cfg.out, "%d episodes to move, %d left alone (unreviewed, skipped, unmatched or already correct)\n", len(todo), res.Left)
+	fsutil.Printf(cfg.out, "%d episodes to move, %d left alone (unreviewed, skipped, unmatched or already correct)\n", len(todo), res.Left)
 	if len(todo) == 0 {
 		return res, nil
 	}
@@ -160,7 +160,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		ans, ok := askLine(context.Background(), reader, cfg.out, "Proceed? [y/N] ")
 		if !ok || !strings.EqualFold(ans, "y") {
 			res.Aborted = true
-			_, _ = fmt.Fprintln(cfg.out, "aborted, nothing changed")
+			fsutil.Println(cfg.out, "aborted, nothing changed")
 			return res, nil
 		}
 	}
@@ -175,8 +175,8 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 		if err != nil {
 			return res, err
 		}
-		defer func() { _ = mf.Close() }()
-		_, _ = fmt.Fprintf(cfg.out, "undo manifest: %s\n", cfg.manifest)
+		defer fsutil.CloseQuietly(mf, cfg.manifest)
+		fsutil.Printf(cfg.out, "undo manifest: %s\n", cfg.manifest)
 	}
 
 	touched := sets.New[string]()
@@ -184,12 +184,12 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 	for _, j := range todo {
 		if j.sh != cur {
 			cur = j.sh
-			_, _ = fmt.Fprintf(cfg.out, "\n%s\n", cur.rel())
+			fsutil.Printf(cfg.out, "\n%s\n", cur.rel())
 		}
 		it := j.it
 		ms := p.movesFor(it)
 		if why, bad := conflicts[it.ID]; bad {
-			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: %s\n", it.Src, why)
+			fsutil.Printf(cfg.out, "SKIP  %s: %s\n", it.Src, why)
 			res.Failed++
 			continue
 		}
@@ -197,7 +197,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			if fsutil.Exists(ms[0].dst) {
 				res.Already++
 			} else {
-				_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: source is missing\n", it.Src)
+				fsutil.Printf(cfg.out, "SKIP  %s: source is missing\n", it.Src)
 				res.Failed++
 			}
 			continue
@@ -214,20 +214,20 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 			if relErr != nil {
 				rel = blocked
 			}
-			_, _ = fmt.Fprintf(cfg.out, "SKIP  %s: destination already exists (%s)\n", it.Src, rel)
+			fsutil.Printf(cfg.out, "SKIP  %s: destination already exists (%s)\n", it.Src, rel)
 			res.Failed++
 			continue
 		}
 		if !cfg.update {
 			slog.Info("would move episode", "src", it.Src, "dst", it.Dest, "companions", len(ms)-1)
-			_, _ = fmt.Fprintf(cfg.out, "  %s\n    -> %s\n", filepath.Base(it.Src), it.Dest)
+			fsutil.Printf(cfg.out, "  %s\n    -> %s\n", filepath.Base(it.Src), it.Dest)
 			res.Done++
 			continue
 		}
 
 		slog.Info("moving episode", "src", it.Src, "dst", it.Dest, "companions", len(ms)-1)
 		if err := os.MkdirAll(filepath.Dir(ms[0].dst), 0o750); err != nil {
-			_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
+			fsutil.Printf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
 			res.Failed++
 			continue
 		}
@@ -237,7 +237,7 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 				continue
 			}
 			if err := os.Rename(m.src, m.dst); err != nil {
-				_, _ = fmt.Fprintf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
+				fsutil.Printf(cfg.out, "FAIL  %s: %v\n", it.Src, err)
 				ok = false
 				break
 			}
@@ -271,15 +271,15 @@ func Apply(p *Plan, opts ...ApplyOption) (ApplyResult, error) {
 	if cfg.update {
 		verb = "moved"
 	}
-	_, _ = fmt.Fprintf(cfg.out, "\n%s %d, already done %d, failed/skipped %d\n", verb, res.Done, res.Already, res.Failed)
+	fsutil.Printf(cfg.out, "\n%s %d, already done %d, failed/skipped %d\n", verb, res.Done, res.Already, res.Failed)
 	if len(leftover) > 0 {
-		_, _ = fmt.Fprintf(cfg.out, "%d old folders still hold other files and were left in place:\n", len(leftover))
+		fsutil.Printf(cfg.out, "%d old folders still hold other files and were left in place:\n", len(leftover))
 		for i, d := range leftover {
 			if i == 15 {
-				_, _ = fmt.Fprintf(cfg.out, "  ... and %d more\n", len(leftover)-15)
+				fsutil.Printf(cfg.out, "  ... and %d more\n", len(leftover)-15)
 				break
 			}
-			_, _ = fmt.Fprintf(cfg.out, "  %s\n", d)
+			fsutil.Printf(cfg.out, "  %s\n", d)
 		}
 	}
 	return res, nil

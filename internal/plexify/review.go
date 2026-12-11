@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dowhaus/plexify/internal/fsutil"
 	"github.com/dowhaus/plexify/internal/names"
 	"github.com/dowhaus/plexify/internal/tmdb"
 )
@@ -78,11 +79,11 @@ func Review(ctx context.Context, p *Plan, planPath string, s tmdb.Searcher, opts
 		}
 	}
 	if len(todo) == 0 {
-		_, _ = fmt.Fprintln(cfg.out, "nothing to review")
+		fsutil.Println(cfg.out, "nothing to review")
 		return ReviewResult{}, nil
 	}
 
-	_, _ = fmt.Fprintf(cfg.out, "%d items to look at. Progress is saved after every answer, so you can quit and resume.\n", len(todo))
+	fsutil.Printf(cfg.out, "%d items to look at. Progress is saved after every answer, so you can quit and resume.\n", len(todo))
 	reader := bufio.NewReader(cfg.in)
 	res := ReviewResult{Total: len(todo)}
 
@@ -93,13 +94,13 @@ func Review(ctx context.Context, p *Plan, planPath string, s tmdb.Searcher, opts
 		}
 		if quit {
 			res.Quit = true
-			_, _ = fmt.Fprintln(cfg.out, "saved, quitting")
+			fsutil.Println(cfg.out, "saved, quitting")
 			return res, nil
 		}
 		res.Reviewed++
 		slog.Debug("saved review decision", "src", it.Src, "status", it.Status, "dest", it.Dest)
 	}
-	_, _ = fmt.Fprintln(cfg.out, "\nreview finished")
+	fsutil.Println(cfg.out, "\nreview finished")
 	return res, nil
 }
 
@@ -112,7 +113,7 @@ func askLine(ctx context.Context, r *bufio.Reader, out io.Writer, prompt string)
 	if ctx.Err() != nil {
 		return "", false
 	}
-	_, _ = fmt.Fprint(out, prompt)
+	fsutil.Print(out, prompt)
 	ch := make(chan readLineResult, 1)
 	go func() {
 		line, err := r.ReadString('\n')
@@ -120,7 +121,7 @@ func askLine(ctx context.Context, r *bufio.Reader, out io.Writer, prompt string)
 	}()
 	select {
 	case <-ctx.Done():
-		_, _ = fmt.Fprintln(out)
+		fsutil.Println(out)
 		return "", false
 	case res := <-ch:
 		if res.err != nil && res.line == "" {
@@ -139,27 +140,27 @@ func candLine(i int, c tmdb.Candidate) string {
 }
 
 func showItem(out io.Writer, n, total int, it *Item) {
-	_, _ = fmt.Fprintf(out, "\n[%d/%d] %s\n", n, total, it.Src)
-	_, _ = fmt.Fprintf(out, "  guessed: %q", it.GuessTitle)
+	fsutil.Printf(out, "\n[%d/%d] %s\n", n, total, it.Src)
+	fsutil.Printf(out, "  guessed: %q", it.GuessTitle)
 	if it.GuessYear > 0 {
-		_, _ = fmt.Fprintf(out, " (%d)", it.GuessYear)
+		fsutil.Printf(out, " (%d)", it.GuessYear)
 	}
 	if it.RuntimeMin > 0 {
-		_, _ = fmt.Fprintf(out, "  file runtime ~%d min", it.RuntimeMin)
+		fsutil.Printf(out, "  file runtime ~%d min", it.RuntimeMin)
 	}
-	_, _ = fmt.Fprintln(out)
+	fsutil.Println(out)
 	if it.Status == "auto" && it.Chosen != nil {
-		_, _ = fmt.Fprintf(out, "  proposed: %s\n", it.Dest)
+		fsutil.Printf(out, "  proposed: %s\n", it.Dest)
 	}
 	for i, c := range it.Candidates {
 		mark := ""
 		if it.Suggested == i+1 {
 			mark = "   <- suggested"
 		}
-		_, _ = fmt.Fprintln(out, candLine(i+1, c)+mark)
+		fsutil.Println(out, candLine(i+1, c)+mark)
 	}
 	if len(it.Candidates) == 0 {
-		_, _ = fmt.Fprintln(out, "  (no candidates)")
+		fsutil.Println(out, "  (no candidates)")
 	}
 }
 
@@ -191,7 +192,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 				Choose(p, it, it.Candidates[it.Suggested-1], "approved")
 				return false
 			}
-			_, _ = fmt.Fprintln(out, "  nothing to accept; pick a number, search, or skip")
+			fsutil.Println(out, "  nothing to accept; pick a number, search, or skip")
 		case "n":
 			q, ok := askLine(ctx, r, out, "  search for (e.g. Crash 1996): ")
 			if !ok {
@@ -206,7 +207,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 			}
 			res, err := s.Search(ctx, g.Title, g.Year)
 			if err != nil {
-				_, _ = fmt.Fprintln(out, "  search failed:", err)
+				fsutil.Println(out, "  search failed:", err)
 				continue
 			}
 			if len(res) > 8 {
@@ -227,7 +228,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 			}
 			c, err := s.Movie(ctx, id)
 			if err != nil {
-				_, _ = fmt.Fprintln(out, "  lookup failed:", err)
+				fsutil.Println(out, "  lookup failed:", err)
 				continue
 			}
 			Choose(p, it, c, "approved")
@@ -235,7 +236,7 @@ func reviewOne(ctx context.Context, p *Plan, it *Item, n, total int, s tmdb.Sear
 		default:
 			i, convErr := strconv.Atoi(ans)
 			if convErr != nil || i < 1 || i > len(it.Candidates) {
-				_, _ = fmt.Fprintln(out, "  not a valid choice")
+				fsutil.Println(out, "  not a valid choice")
 				continue
 			}
 			Choose(p, it, it.Candidates[i-1], "approved")

@@ -164,7 +164,9 @@ func (c *client) get(ctx context.Context, path string, q url.Values, out any) er
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
 			wait, convErr := strconv.Atoi(resp.Header.Get("Retry-After"))
-			_ = resp.Body.Close()
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				slog.Debug("close TMDB response body", "err", closeErr)
+			}
 			if convErr != nil || wait <= 0 {
 				wait = 2
 			}
@@ -173,7 +175,9 @@ func (c *client) get(ctx context.Context, path string, q url.Values, out any) er
 			continue
 		}
 		err = decodeResponse(path, resp, out)
-		_ = resp.Body.Close()
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			slog.Debug("close TMDB response body", "err", closeErr)
+		}
 		return err
 	}
 	return fmt.Errorf("TMDB %s: rate limited too many times", path)
