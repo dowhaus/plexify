@@ -78,6 +78,34 @@ func LoadPlan(path string) (*Plan, error) {
 	return &p, nil
 }
 
+// MergePlan preserves already-matched or reviewed items from prev when updating p.
+// Items in p whose Src matches an item in prev with a non-empty Status keep their
+// prior Status, Candidates, Suggested, Chosen, Dest, and RuntimeMin.
+func MergePlan(prev, p *Plan) error {
+	if prev == nil || p == nil {
+		return nil
+	}
+	if prev.Root != "" && p.Root != "" && prev.Root != p.Root {
+		return fmt.Errorf("existing plan root %q does not match %q (use --overwrite to replace)", prev.Root, p.Root)
+	}
+	bySrc := make(map[string]*Item, len(prev.Items))
+	for _, it := range prev.Items {
+		if it.Status != "" {
+			bySrc[it.Src] = it
+		}
+	}
+	for i, it := range p.Items {
+		old, ok := bySrc[it.Src]
+		if !ok {
+			continue
+		}
+		old.ID = it.ID
+		old.Companions = it.Companions
+		p.Items[i] = old
+	}
+	return nil
+}
+
 // Scan finds video files under root. Files already in a "Title (Year)" folder
 // with a matching filename are counted in already and left untouched.
 func Scan(root, boxed string, limit int) (items []*Item, already int, err error) {

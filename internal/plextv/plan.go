@@ -96,6 +96,47 @@ func LoadPlan(path string) (*Plan, error) {
 	return &p, nil
 }
 
+// MergePlan preserves already-matched or reviewed shows and episodes from prev when updating p.
+// New episodes added to an already-matched show keep their "pending" status so the caller can
+// resolve them without losing prior show or episode decisions.
+func MergePlan(prev, p *Plan) error {
+	if prev == nil || p == nil {
+		return nil
+	}
+	if prev.Root != "" && p.Root != "" && prev.Root != p.Root {
+		return fmt.Errorf("existing plan root %q does not match %q (use --overwrite to replace)", prev.Root, p.Root)
+	}
+	byRel := make(map[string]*Show, len(prev.Shows))
+	for _, sh := range prev.Shows {
+		if sh.Status != "" {
+			byRel[sh.rel()] = sh
+		}
+	}
+	for i, sh := range p.Shows {
+		old, ok := byRel[sh.rel()]
+		if !ok {
+			continue
+		}
+		oldItems := make(map[string]*Item, len(old.Items))
+		for _, it := range old.Items {
+			oldItems[it.Src] = it
+		}
+		merged := make([]*Item, 0, len(sh.Items))
+		for _, it := range sh.Items {
+			if prevIt, exists := oldItems[it.Src]; exists && prevIt.Status != "" && prevIt.Status != "pending" {
+				prevIt.ID = it.ID
+				prevIt.Companions = it.Companions
+				merged = append(merged, prevIt)
+			} else {
+				merged = append(merged, it)
+			}
+		}
+		old.Items = merged
+		p.Shows[i] = old
+	}
+	return nil
+}
+
 func hasSeasonChild(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -468,6 +509,33 @@ func (r *Resolver) ResolveShow(ctx context.Context, sh *Show) error {
 	}
 	for _, it := range sh.Items {
 		r.resolveItem(sh, it, seasons)
+	}
+	return nil
+}
+
+// ResolvePending resolves only "pending" episode items in an already-matched show.
+func (r *Resolver) ResolvePending(ctx context.Context, sh *Show) error {
+	if sh.Chosen == nil {
+		return nil
+	}
+	hasPending := false
+	for _, it := range sh.Items {
+		if it.Status == "" || it.Status == "pending" {
+			hasPending = true
+			break
+		}
+	}
+	if !hasPending {
+		return nil
+	}
+	seasons, err := r.tv.Seasons(ctx, sh.Chosen.ID)
+	if err != nil {
+		return err
+	}
+	for _, it := range sh.Items {
+		if it.Status == "" || it.Status == "pending" {
+			r.resolveItem(sh, it, seasons)
+		}
 	}
 	return nil
 }
