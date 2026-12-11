@@ -1,9 +1,9 @@
 module github.com/dowhaus/plexify
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/dowhaus/appconf v0.1.0
+	github.com/dowhaus/appconf v0.1.2
 	github.com/dowhaus/apprun v0.4.0
 	github.com/dowhaus/sets v0.2.0
 )
