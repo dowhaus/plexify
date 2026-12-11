@@ -1,0 +1,10 @@
+/bin/
+/dist/
+*.test
+*.out
+.env
+.env.*
+config.json
+plan.json
+tv-plan.json
+manifest-*.jsonl
