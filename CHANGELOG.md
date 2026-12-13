@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/dowhaus/plexify/compare/v0.1.0...v0.1.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/dowhaus/apprun to v0.7.2 ([#7](https://github.com/dowhaus/plexify/issues/7)) ([0c35ab2](https://github.com/dowhaus/plexify/commit/0c35ab241547b1b88ce372a34313baad8144da86))
+
 ## 0.1.0 (2026-12-11)
 
 
